@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Resultados de búsqueda
+Resultados consulta/
+*.csv
+*.txt
+
+# Archivos de configuración local
+busquedas_guardadas.json
+contador_peticiones.txt
+
+# Entornos virtuales
+venv/
+ENV/
+env/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
