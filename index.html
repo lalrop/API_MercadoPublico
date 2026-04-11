@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Buscador de Licitaciones — MercadoPúblico</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+  <header>
+    <h1>Buscador de Licitaciones</h1>
+    <p>Consulta licitaciones del Estado de Chile</p>
+  </header>
+
+  <main>
+
+    <!-- FORMULARIO -->
+    <section class="card" id="formCard">
+      <h2>Nueva búsqueda</h2>
+
+      <form id="searchForm">
+
+        <!-- Estados -->
+        <div class="field">
+          <label>Estados</label>
+          <div class="checks">
+            <label><input type="checkbox" name="estado" value="activas"     checked> Activas</label>
+            <label><input type="checkbox" name="estado" value="publicadas"  checked> Publicadas</label>
+            <label><input type="checkbox" name="estado" value="adjudicadas">Adjudicadas</label>
+            <label><input type="checkbox" name="estado" value="desiertas">  Desiertas</label>
+            <label><input type="checkbox" name="estado" value="cerradas">   Cerradas</label>
+            <label><input type="checkbox" name="estado" value="revocadas">  Revocadas</label>
+            <label><input type="checkbox" name="estado" value="suspendidas">Suspendidas</label>
+          </div>
+        </div>
+
+        <!-- Términos -->
+        <div class="field">
+          <label for="terminoInput">Términos de búsqueda</label>
+          <p class="hint">Escribe un término y presiona <kbd>Enter</kbd> para agregarlo.</p>
+          <input type="text" id="terminoInput" placeholder="Ej: software, consultoría, moodle…" autocomplete="off">
+          <div id="tags"></div>
+        </div>
+
+        <!-- Filtro días -->
+        <div class="field field-inline">
+          <label>
+            <input type="checkbox" id="filtrarDias">
+            Publicadas en los últimos
+          </label>
+          <input type="number" id="diasInput" value="30" min="1" max="365" disabled>
+          <span>días</span>
+        </div>
+
+        <div id="errorMsg" class="error" hidden></div>
+
+        <button type="submit" id="btnBuscar">Buscar licitaciones</button>
+
+      </form>
+    </section>
+
+    <!-- RESULTADOS -->
+    <section class="card" id="resultsCard" hidden>
+      <div class="results-header">
+        <h2>Resultados <span id="totalBadge" class="badge"></span></h2>
+        <button id="btnCSV" class="btn-sec">↓ Descargar CSV</button>
+      </div>
+
+      <div id="statBar"></div>
+
+      <div class="table-wrap">
+        <table id="tabla">
+          <thead>
+            <tr>
+              <th>Código</th>
+              <th>Nombre</th>
+              <th>Estado</th>
+              <th>Organismo</th>
+              <th>Monto</th>
+              <th>Cierre</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="paginacion"></div>
+    </section>
+
+  </main>
+
+  <!-- LOADING -->
+  <div id="overlay" hidden>
+    <div class="spinner"></div>
+    <p id="overlayMsg">Buscando…</p>
+    <p class="hint-white">Puede tomar unos minutos</p>
+  </div>
+
+  <footer>
+    Datos: <a href="https://www.mercadopublico.cl" target="_blank" rel="noopener">MercadoPúblico.cl</a>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
