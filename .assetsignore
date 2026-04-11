@@ -1,1 +1,5 @@
 _worker.js
+wrangler.toml
+.gitignore
+.assetsignore
+*.pdf
