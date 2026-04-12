@@ -3,9 +3,9 @@
    ============================================================ */
 
 const POR_PAGINA = 25;
-const URL_LIC    = "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=";
+const URL_LIC = "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=";
 
-let terminos  = [];
+let terminos   = [];
 let resultados = [];
 let pagina     = 1;
 
@@ -13,9 +13,6 @@ let pagina     = 1;
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("searchForm").addEventListener("submit", onSubmit);
   document.getElementById("terminoInput").addEventListener("keydown", onTerminoKey);
-  document.getElementById("filtrarDias").addEventListener("change", e => {
-    document.getElementById("diasInput").disabled = !e.target.checked;
-  });
   document.getElementById("btnCSV").addEventListener("click", descargarCSV);
 });
 
@@ -55,6 +52,7 @@ async function onSubmit(e) {
   e.preventDefault();
 
   const estados = [...document.querySelectorAll('input[name="estado"]:checked')].map(c => c.value);
+
   const txtSuelto = document.getElementById("terminoInput").value.trim();
   if (txtSuelto) {
     txtSuelto.split(",").map(t => t.trim()).filter(Boolean).forEach(agregarTermino);
@@ -67,16 +65,13 @@ async function onSubmit(e) {
   if (!terminos.length) { mostrarError("Ingresa al menos un término de búsqueda."); return; }
   errEl.hidden = true;
 
-  const filtrarDias = document.getElementById("filtrarDias").checked;
-  const dias = filtrarDias ? parseInt(document.getElementById("diasInput").value) || 30 : 0;
-
-  setLoading(true, `Consultando licitaciones…`);
+  setLoading(true);
 
   try {
     const resp = await fetch("/api/buscar", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ estados, terminos, dias }),
+      body:    JSON.stringify({ estados, terminos }),
     });
 
     const data = await resp.json();
@@ -87,11 +82,11 @@ async function onSubmit(e) {
     }
 
     resultados = data.resultados;
-    pagina     = 1;
+    pagina = 1;
     mostrarResultados();
 
     if (!resultados.length) {
-      mostrarError("No se encontraron licitaciones. Prueba con otros términos o estados.");
+      mostrarError("No se encontraron licitaciones con ese término en el nombre.");
     }
 
   } catch (err) {
@@ -107,10 +102,9 @@ function mostrarResultados() {
   const card = document.getElementById("resultsCard");
   card.hidden = false;
 
-  /* badge total */
   document.getElementById("totalBadge").textContent = resultados.length;
 
-  /* barra de estadísticas por estado */
+  // Stats por estado
   const porEstado = {};
   resultados.forEach(r => { porEstado[r.estado] = (porEstado[r.estado] ?? 0) + 1; });
   document.getElementById("statBar").innerHTML =
@@ -130,27 +124,15 @@ function renderTabla() {
   const slice  = resultados.slice(inicio, inicio + POR_PAGINA);
 
   document.getElementById("tbody").innerHTML = slice.map(r => {
-    const url     = URL_LIC + encodeURIComponent(r.codigo);
-    const monto   = formatMonto(r.monto, r.moneda);
-    const cierre  = formatFecha(r.cierre);
-    const estCls  = `est est-${r.estado}`;
-
-    // Mostrar fragmento de descripción con el término resaltado
-    const descCorta = resaltarTermino(r.descripcion, r.termino, 160);
+    const url    = URL_LIC + encodeURIComponent(r.codigo);
+    const cierre = formatFecha(r.cierre);
+    const estCls = `est est-${r.estado}`;
+    const nombreResaltado = resaltar(r.nombre, r.termino);
 
     return `<tr>
       <td><a class="cod-link" href="${url}" target="_blank" rel="noopener">${esc(r.codigo)}</a></td>
-      <td>
-        <span class="nombre">${esc(r.nombre)}</span>
-        ${descCorta ? `<span class="desc-text">${descCorta}</span>` : ""}
-        <span class="term-tag">${esc(r.termino)}</span>
-      </td>
+      <td><span class="nombre">${nombreResaltado}</span></td>
       <td><span class="${estCls}">${r.estado}</span></td>
-      <td>
-        <div class="org-nombre">${esc(r.organismo)}</div>
-        ${r.region ? `<div class="org-region">${esc(r.region)}</div>` : ""}
-      </td>
-      <td class="monto-cell">${monto}</td>
       <td class="fecha-cell">${cierre}</td>
     </tr>`;
   }).join("");
@@ -160,12 +142,11 @@ function renderTabla() {
 
 function renderPaginacion() {
   const total = Math.ceil(resultados.length / POR_PAGINA);
-  const el    = document.getElementById("paginacion");
+  const el = document.getElementById("paginacion");
   if (total <= 1) { el.innerHTML = ""; return; }
 
   const p = pagina;
   let html = `<button onclick="irPagina(${p-1})" ${p===1?"disabled":""}>← Ant</button>`;
-
   for (let i = 1; i <= total; i++) {
     if (i===1 || i===total || (i>=p-2 && i<=p+2)) {
       html += `<button onclick="irPagina(${i})" class="${i===p?"pag-active":""}">${i}</button>`;
@@ -173,7 +154,6 @@ function renderPaginacion() {
       html += `<span class="pag-dots">…</span>`;
     }
   }
-
   html += `<button onclick="irPagina(${p+1})" ${p===total?"disabled":""}>Sig →</button>`;
   el.innerHTML = html;
 }
@@ -190,22 +170,21 @@ function irPagina(n) {
 function descargarCSV() {
   if (!resultados.length) return;
 
-  const cols = ["Código","Nombre","Estado","Organismo","Región","Monto","Moneda","Cierre","Término"];
-  const esc2 = v => {
+  const cols = ["Código", "Nombre", "Estado", "Fecha Cierre"];
+  const q = v => {
     const s = String(v ?? "");
-    return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g,'""')}"` : s;
+    return s.includes(",") || s.includes('"') || s.includes("\n")
+      ? `"${s.replace(/"/g, '""')}"` : s;
   };
 
   const lineas = [cols.join(",")];
   resultados.forEach(r => lineas.push([
-    esc2(r.codigo), esc2(r.nombre),   esc2(r.estado),
-    esc2(r.organismo), esc2(r.region), esc2(r.monto),
-    esc2(r.moneda), esc2(r.cierre),   esc2(r.termino),
+    q(r.codigo), q(r.nombre), q(r.estado), q(r.cierre)
   ].join(",")));
 
   const blob = new Blob(["\uFEFF" + lineas.join("\n")], { type: "text/csv;charset=utf-8" });
-  const a    = document.createElement("a");
-  a.href     = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
   a.download = `licitaciones_${hoy()}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
@@ -218,21 +197,9 @@ function mostrarError(msg) {
   el.hidden = false;
 }
 
-function setLoading(show, msg = "Buscando…") {
-  const ov  = document.getElementById("overlay");
-  const btn = document.getElementById("btnBuscar");
-  ov.hidden = !show;
-  btn.disabled = show;
-  document.getElementById("overlayMsg").textContent = msg;
-}
-
-function formatMonto(monto, moneda = "CLP") {
-  if (!monto || monto == 0) return "—";
-  const n = parseFloat(monto);
-  if (isNaN(n)) return "—";
-  const fmt = n.toLocaleString("es-CL");
-  const sym = moneda === "CLP" ? "$" : moneda;
-  return `${sym}\u00a0${fmt}`;
+function setLoading(show) {
+  document.getElementById("overlay").hidden = !show;
+  document.getElementById("btnBuscar").disabled = show;
 }
 
 function formatFecha(f) {
@@ -240,8 +207,17 @@ function formatFecha(f) {
   try {
     const d = new Date(f);
     if (isNaN(d)) return "—";
-    return d.toLocaleDateString("es-CL", { day:"2-digit", month:"2-digit", year:"numeric" });
+    return d.toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric" });
   } catch { return "—"; }
+}
+
+function resaltar(texto, termino) {
+  if (!texto) return "";
+  if (!termino) return esc(texto);
+  return esc(texto).replace(
+    new RegExp(termino.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+    m => `<mark>${m}</mark>`
+  );
 }
 
 function esc(s) {
@@ -252,28 +228,4 @@ function esc(s) {
 
 function hoy() {
   return new Date().toISOString().slice(0, 10);
-}
-
-/**
- * Devuelve un fragmento de texto centrado en el término encontrado,
- * con el término resaltado en negrita.
- */
-function resaltarTermino(texto, termino, maxLen) {
-  if (!texto || !termino) return "";
-  const idx = texto.toLowerCase().indexOf(termino.toLowerCase());
-  if (idx === -1) return esc(texto.slice(0, maxLen)) + (texto.length > maxLen ? "…" : "");
-
-  // Centrar el fragmento alrededor del término
-  const inicio = Math.max(0, idx - Math.floor(maxLen / 2));
-  const fin    = Math.min(texto.length, inicio + maxLen);
-  const frag   = texto.slice(inicio, fin);
-  const prefijo = inicio > 0 ? "…" : "";
-  const sufijo  = fin < texto.length ? "…" : "";
-
-  // Resaltar el término dentro del fragmento
-  const fragResaltado = frag.replace(
-    new RegExp(termino.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
-    m => `<mark>${esc(m)}</mark>`
-  );
-  return prefijo + fragResaltado + sufijo;
 }

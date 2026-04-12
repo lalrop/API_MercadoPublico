@@ -15,42 +15,28 @@
 
   <main>
 
-    <!-- FORMULARIO -->
-    <section class="card" id="formCard">
+    <section class="card">
       <h2>Nueva búsqueda</h2>
-
       <form id="searchForm">
 
-        <!-- Estados -->
         <div class="field">
           <label>Estados</label>
           <div class="checks">
             <label><input type="checkbox" name="estado" value="activas"     checked> Activas</label>
             <label><input type="checkbox" name="estado" value="publicadas"  checked> Publicadas</label>
-            <label><input type="checkbox" name="estado" value="adjudicadas">Adjudicadas</label>
-            <label><input type="checkbox" name="estado" value="desiertas">  Desiertas</label>
-            <label><input type="checkbox" name="estado" value="cerradas">   Cerradas</label>
-            <label><input type="checkbox" name="estado" value="revocadas">  Revocadas</label>
-            <label><input type="checkbox" name="estado" value="suspendidas">Suspendidas</label>
+            <label><input type="checkbox" name="estado" value="adjudicadas"> Adjudicadas</label>
+            <label><input type="checkbox" name="estado" value="desiertas">   Desiertas</label>
+            <label><input type="checkbox" name="estado" value="cerradas">    Cerradas</label>
+            <label><input type="checkbox" name="estado" value="revocadas">   Revocadas</label>
+            <label><input type="checkbox" name="estado" value="suspendidas"> Suspendidas</label>
           </div>
         </div>
 
-        <!-- Términos -->
         <div class="field">
           <label for="terminoInput">Términos de búsqueda</label>
-          <p class="hint">Escribe un término y presiona <kbd>Enter</kbd> para agregarlo.</p>
+          <p class="hint">Escribe un término y presiona <kbd>Enter</kbd> para agregarlo. La búsqueda se realiza sobre el nombre de la licitación.</p>
           <input type="text" id="terminoInput" placeholder="Ej: moodle, software, consultoría…" autocomplete="off">
           <div id="tags"></div>
-        </div>
-
-        <!-- Filtro días -->
-        <div class="field field-inline">
-          <label>
-            <input type="checkbox" id="filtrarDias">
-            Solo licitaciones que cierran en los próximos
-          </label>
-          <input type="number" id="diasInput" value="30" min="1" max="365" disabled>
-          <span>días</span>
         </div>
 
         <div id="errorMsg" class="error" hidden></div>
@@ -58,16 +44,6 @@
         <button type="submit" id="btnBuscar">Buscar licitaciones</button>
 
       </form>
-    </section>
-
-    <!-- AVISO API -->
-    <section class="card card-info">
-      <strong>¿Cómo funciona la búsqueda?</strong>
-      La API de MercadoPúblico no permite búsqueda por texto.
-      La aplicación obtiene el listado completo del estado seleccionado,
-      luego consulta el detalle de cada licitación vigente y filtra
-      las que contienen el término en el nombre o descripción.
-      La búsqueda puede tomar entre <strong>30 segundos y 2 minutos</strong> dependiendo del estado.
     </section>
 
     <!-- RESULTADOS -->
@@ -80,15 +56,13 @@
       <div id="statBar"></div>
 
       <div class="table-wrap">
-        <table id="tabla">
+        <table>
           <thead>
             <tr>
               <th>Código</th>
-              <th>Nombre y descripción</th>
+              <th>Nombre</th>
               <th>Estado</th>
-              <th>Organismo</th>
-              <th>Monto</th>
-              <th>Cierre</th>
+              <th>Fecha Cierre</th>
             </tr>
           </thead>
           <tbody id="tbody"></tbody>
@@ -103,8 +77,8 @@
   <!-- LOADING -->
   <div id="overlay" hidden>
     <div class="spinner"></div>
-    <p id="overlayMsg">Obteniendo listado…</p>
-    <p class="hint-white">Consultando detalles de licitaciones vigentes</p>
+    <p id="overlayMsg">Consultando API…</p>
+    <p class="hint-white">Filtrando resultados, esto toma solo unos segundos</p>
   </div>
 
   <footer>
