@@ -70,7 +70,7 @@ async function onSubmit(e) {
   const filtrarDias = document.getElementById("filtrarDias").checked;
   const dias = filtrarDias ? parseInt(document.getElementById("diasInput").value) || 30 : 0;
 
-  setLoading(true, `Buscando en ${estados.length} estado(s)…`);
+  setLoading(true, `Consultando licitaciones…`);
 
   try {
     const resp = await fetch("/api/buscar", {

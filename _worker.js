@@ -1,11 +1,19 @@
 /**
- * Cloudflare Pages — _worker.js
- * Proxy seguro entre el frontend y api.mercadopublico.cl
- * El ticket nunca llega al navegador.
+ * Cloudflare Worker — Consulta MercadoPúblico
+ *
+ * La API solo devuelve 4 campos en el listado por estado:
+ *   CodigoExterno, Nombre, CodigoEstado, FechaCierre
+ *
+ * Para buscar en la Descripción hay que consultar cada licitación
+ * individualmente por código. Lo hacemos en lotes paralelos.
  */
 
 const TICKET  = "654A7B31-48B1-43AA-A190-911A7AC2E030";
 const API_URL = "https://api.mercadopublico.cl/servicios/v1/publico/licitaciones.json";
+
+// Lote de consultas de detalle en paralelo (no sobrecargar la API)
+const LOTE_SIZE  = 10;
+const DELAY_LOTE = 300; // ms entre lotes
 
 const CORS = {
   "Access-Control-Allow-Origin":  "*",
@@ -17,27 +25,21 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
 
-    /* ── CORS preflight ── */
-    if (request.method === "OPTIONS") {
+    if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: CORS });
-    }
 
-    /* ── API: buscar licitaciones ── */
-    if (pathname === "/api/buscar" && request.method === "POST") {
+    if (pathname === "/api/buscar" && request.method === "POST")
       return buscar(request);
-    }
 
-    /* ── Archivos estáticos (index.html, app.js, styles.css …) ── */
-    if (env.ASSETS) {
+    if (env.ASSETS)
       return env.ASSETS.fetch(request);
-    }
 
     return new Response("Not found", { status: 404 });
   },
 };
 
 /* ================================================================
-   BÚSQUEDA
+   BÚSQUEDA PRINCIPAL
    ================================================================ */
 async function buscar(request) {
   let body;
@@ -54,54 +56,92 @@ async function buscar(request) {
   const vistos        = new Set();
 
   for (const estado of estados) {
-    let pagina = 1, vacias = 0;
+    // 1. Traer el listado completo del estado (solo 4 campos)
+    const data = await apiGet({ estado, ticket: TICKET });
+    if (!data) continue;
 
-    while (pagina <= 50 && vacias < 3) {
-      const data = await apiGet({ estado, pagina, ticket: TICKET });
-      if (!data) { vacias++; pagina++; continue; }
+    const listado = data.Listado ?? [];
+    if (!listado.length) continue;
 
-      const listado = data.Listado ?? [];
-      if (!listado.length) break;
-
-      let nuevos = 0;
-      for (const lic of listado) {
-        const cod = lic.CodigoExterno;
-        if (!cod || vistos.has(cod)) continue;
-
-        const texto = `${lic.Nombre ?? ""} ${lic.Descripcion ?? ""}`.toLowerCase();
-        const termino = terminosLower.find(t => texto.includes(t));
-        if (!termino) continue;
-
-        /* Filtro por días desde publicación */
-        if (dias > 0 && lic.Fechas?.FechaPublicacion) {
-          const diff = (Date.now() - new Date(lic.Fechas.FechaPublicacion)) / 86_400_000;
-          if (diff > dias) continue;
-        }
-
-        vistos.add(cod);
-        resultados.push({
-          codigo:    cod,
-          nombre:    lic.Nombre    ?? "",
-          estado:    estado,
-          organismo: lic.Comprador?.NombreOrganismo ?? "",
-          region:    lic.Comprador?.RegionUnidad    ?? "",
-          monto:     lic.MontoEstimado ?? null,
-          moneda:    lic.Moneda        ?? "CLP",
-          cierre:    lic.Fechas?.FechaCierre ?? null,
-          diasCierre:lic.DiasCierreLicitacion ?? null,
-          tipo:      lic.Tipo ?? "",
-          termino,
-        });
-        nuevos++;
+    // 2. Filtrar por fecha si corresponde
+    const hoy = Date.now();
+    const candidatos = listado.filter(lic => {
+      if (vistos.has(lic.CodigoExterno)) return false;
+      if (dias > 0 && lic.FechaCierre) {
+        const cierre = new Date(lic.FechaCierre).getTime();
+        // Excluir si ya cerró hace más de N días (usamos FechaCierre como proxy)
+        const diffDias = (cierre - hoy) / 86_400_000;
+        if (diffDias < -dias) return false;
       }
+      return true;
+    });
 
-      vacias = nuevos ? 0 : vacias + 1;
-      pagina++;
-      await sleep(250);
+    // 3. Separar los que ya coinciden en Nombre (rápido)
+    //    de los que hay que consultar el detalle
+    const coincidentesNombre = [];
+    const necesitanDetalle   = [];
+
+    for (const lic of candidatos) {
+      const enNombre = terminosLower.some(t => lic.Nombre.toLowerCase().includes(t));
+      if (enNombre) {
+        coincidentesNombre.push(lic);
+      } else {
+        necesitanDetalle.push(lic);
+      }
+    }
+
+    // 4. Procesar coincidencias de nombre (obtener su detalle completo)
+    for (const lote of chunk(coincidentesNombre, LOTE_SIZE)) {
+      const detalles = await Promise.all(lote.map(l => apiGet({ codigo: l.CodigoExterno, ticket: TICKET })));
+      detalles.forEach((det, i) => {
+        const lic = lote[i];
+        if (vistos.has(lic.CodigoExterno)) return;
+        const full = det?.Listado?.[0];
+        const termino = terminosLower.find(t => lic.Nombre.toLowerCase().includes(t));
+        vistos.add(lic.CodigoExterno);
+        resultados.push(construirResultado(full ?? lic, estado, termino));
+      });
+      await sleep(DELAY_LOTE);
+    }
+
+    // 5. Para los que no coinciden en nombre: consultar detalle en lotes
+    //    y filtrar por descripción
+    for (const lote of chunk(necesitanDetalle, LOTE_SIZE)) {
+      const detalles = await Promise.all(lote.map(l => apiGet({ codigo: l.CodigoExterno, ticket: TICKET })));
+      detalles.forEach((det, i) => {
+        const lic = lote[i];
+        if (!det?.Listado?.[0] || vistos.has(lic.CodigoExterno)) return;
+        const full = det.Listado[0];
+        const textoCompleto = `${full.Nombre ?? ""} ${full.Descripcion ?? ""}`.toLowerCase();
+        const termino = terminosLower.find(t => textoCompleto.includes(t));
+        if (!termino) return;
+        vistos.add(lic.CodigoExterno);
+        resultados.push(construirResultado(full, estado, termino));
+      });
+      await sleep(DELAY_LOTE);
     }
   }
 
   return json({ ok: true, total: resultados.length, resultados });
+}
+
+/* ================================================================
+   CONSTRUCCIÓN DEL RESULTADO
+   ================================================================ */
+function construirResultado(lic, estado, termino) {
+  return {
+    codigo:      lic.CodigoExterno ?? "",
+    nombre:      lic.Nombre        ?? "",
+    descripcion: lic.Descripcion   ?? "",
+    estado,
+    organismo:   lic.Comprador?.NombreOrganismo ?? "",
+    region:      lic.Comprador?.RegionUnidad    ?? "",
+    monto:       lic.MontoEstimado  ?? null,
+    moneda:      lic.Moneda         ?? "CLP",
+    cierre:      lic.Fechas?.FechaCierre ?? lic.FechaCierre ?? null,
+    tipo:        lic.Tipo           ?? "",
+    termino,
+  };
 }
 
 /* ================================================================
@@ -111,7 +151,9 @@ async function apiGet(params) {
   const url = `${API_URL}?${new URLSearchParams(params)}`;
   for (let i = 1; i <= 3; i++) {
     try {
-      const r = await fetch(url, { headers: { "Accept": "application/json" } });
+      const r = await fetch(url, {
+        headers: { "Accept": "application/json", "User-Agent": "ConsultaMP/3.0" }
+      });
       if (r.ok) return r.json();
       if (r.status === 500 && i < 3) { await sleep(i * 1000); continue; }
       return null;
@@ -120,6 +162,12 @@ async function apiGet(params) {
     }
   }
   return null;
+}
+
+function chunk(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
 }
 
 function json(data, status = 200) {
