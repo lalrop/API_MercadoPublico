@@ -1,19 +1,21 @@
 /**
  * Cloudflare Worker — Consulta MercadoPúblico
  *
- * La API solo devuelve 4 campos en el listado por estado:
- *   CodigoExterno, Nombre, CodigoEstado, FechaCierre
+ * Limitación real de la API:
+ * El listado por estado solo devuelve 4 campos: CodigoExterno, Nombre,
+ * CodigoEstado, FechaCierre. La Descripción solo viene al consultar
+ * individualmente cada código.
  *
- * Para buscar en la Descripción hay que consultar cada licitación
- * individualmente por código. Lo hacemos en lotes paralelos.
+ * Flujo:
+ * 1. GET listado completo del estado (1 sola llamada)
+ * 2. Pre-filtrar por FechaCierre para reducir el universo
+ * 3. Para cada candidato, GET detalle individual (en lotes paralelos)
+ * 4. Filtrar los que contengan el término en Nombre o Descripción
  */
 
-const TICKET  = "654A7B31-48B1-43AA-A190-911A7AC2E030";
-const API_URL = "https://api.mercadopublico.cl/servicios/v1/publico/licitaciones.json";
-
-// Lote de consultas de detalle en paralelo (no sobrecargar la API)
-const LOTE_SIZE  = 10;
-const DELAY_LOTE = 300; // ms entre lotes
+const TICKET   = "654A7B31-48B1-43AA-A190-911A7AC2E030";
+const API_URL  = "https://api.mercadopublico.cl/servicios/v1/publico/licitaciones.json";
+const BATCH    = 15; // peticiones paralelas por lote
 
 const CORS = {
   "Access-Control-Allow-Origin":  "*",
@@ -56,92 +58,70 @@ async function buscar(request) {
   const vistos        = new Set();
 
   for (const estado of estados) {
-    // 1. Traer el listado completo del estado (solo 4 campos)
+
+    /* --- PASO 1: obtener listado completo del estado (1 sola llamada) --- */
     const data = await apiGet({ estado, ticket: TICKET });
-    if (!data) continue;
+    if (!data?.Listado?.length) continue;
 
-    const listado = data.Listado ?? [];
-    if (!listado.length) continue;
+    const listado = data.Listado;
+    // listado tiene solo: CodigoExterno, Nombre, CodigoEstado, FechaCierre
 
-    // 2. Filtrar por fecha si corresponde
-    const hoy = Date.now();
-    const candidatos = listado.filter(lic => {
-      if (vistos.has(lic.CodigoExterno)) return false;
-      if (dias > 0 && lic.FechaCierre) {
-        const cierre = new Date(lic.FechaCierre).getTime();
-        // Excluir si ya cerró hace más de N días (usamos FechaCierre como proxy)
-        const diffDias = (cierre - hoy) / 86_400_000;
-        if (diffDias < -dias) return false;
-      }
-      return true;
+    /* --- PASO 2: pre-filtrar por FechaCierre para acotar el universo ---
+       Solo se consultan detalles de licitaciones cuyo cierre sea:
+       - desde ayer hacia adelante (aún vigentes o recién cerradas)
+       - si el usuario especificó días: también aplica ese límite
+       Esto reduce de ~4000 a ~100-500 candidatos.
+    -------------------------------------------------------------------- */
+    const hoy    = Date.now();
+    const ayer   = hoy - 1 * 86_400_000;
+    const limite = dias > 0 ? hoy + dias * 86_400_000 : Infinity;
+
+    const candidatos = listado.filter(item => {
+      if (!item.CodigoExterno || vistos.has(item.CodigoExterno)) return false;
+      const cierre = item.FechaCierre ? new Date(item.FechaCierre).getTime() : 0;
+      return cierre >= ayer && cierre <= limite;
     });
 
-    // 3. Separar los que ya coinciden en Nombre (rápido)
-    //    de los que hay que consultar el detalle
-    const coincidentesNombre = [];
-    const necesitanDetalle   = [];
+    /* --- PASO 3: consultar detalle de cada candidato en lotes paralelos --- */
+    for (const lote of enLotes(candidatos, BATCH)) {
+      const detalles = await Promise.all(
+        lote.map(item => apiGet({ codigo: item.CodigoExterno, ticket: TICKET }))
+      );
 
-    for (const lic of candidatos) {
-      const enNombre = terminosLower.some(t => lic.Nombre.toLowerCase().includes(t));
-      if (enNombre) {
-        coincidentesNombre.push(lic);
-      } else {
-        necesitanDetalle.push(lic);
+      for (let i = 0; i < lote.length; i++) {
+        const det = detalles[i]?.Listado?.[0];
+        if (!det || vistos.has(det.CodigoExterno)) continue;
+
+        /* --- PASO 4: filtrar por término en Nombre + Descripción --- */
+        const textoCompleto = `${det.Nombre ?? ""} ${det.Descripcion ?? ""}`.toLowerCase();
+        const terminoEncontrado = terminosLower.find(t => textoCompleto.includes(t));
+        if (!terminoEncontrado) continue;
+
+        vistos.add(det.CodigoExterno);
+        resultados.push({
+          codigo:      det.CodigoExterno,
+          nombre:      det.Nombre        ?? "",
+          descripcion: det.Descripcion   ?? "",
+          estado,
+          organismo:   det.Comprador?.NombreOrganismo ?? "",
+          region:      det.Comprador?.RegionUnidad    ?? "",
+          monto:       det.MontoEstimado  ?? null,
+          moneda:      det.Moneda         ?? "CLP",
+          cierre:      det.Fechas?.FechaCierre ?? lote[i].FechaCierre ?? null,
+          tipo:        det.Tipo           ?? "",
+          termino:     terminoEncontrado,
+        });
       }
-    }
 
-    // 4. Procesar coincidencias de nombre (obtener su detalle completo)
-    for (const lote of chunk(coincidentesNombre, LOTE_SIZE)) {
-      const detalles = await Promise.all(lote.map(l => apiGet({ codigo: l.CodigoExterno, ticket: TICKET })));
-      detalles.forEach((det, i) => {
-        const lic = lote[i];
-        if (vistos.has(lic.CodigoExterno)) return;
-        const full = det?.Listado?.[0];
-        const termino = terminosLower.find(t => lic.Nombre.toLowerCase().includes(t));
-        vistos.add(lic.CodigoExterno);
-        resultados.push(construirResultado(full ?? lic, estado, termino));
-      });
-      await sleep(DELAY_LOTE);
-    }
-
-    // 5. Para los que no coinciden en nombre: consultar detalle en lotes
-    //    y filtrar por descripción
-    for (const lote of chunk(necesitanDetalle, LOTE_SIZE)) {
-      const detalles = await Promise.all(lote.map(l => apiGet({ codigo: l.CodigoExterno, ticket: TICKET })));
-      detalles.forEach((det, i) => {
-        const lic = lote[i];
-        if (!det?.Listado?.[0] || vistos.has(lic.CodigoExterno)) return;
-        const full = det.Listado[0];
-        const textoCompleto = `${full.Nombre ?? ""} ${full.Descripcion ?? ""}`.toLowerCase();
-        const termino = terminosLower.find(t => textoCompleto.includes(t));
-        if (!termino) return;
-        vistos.add(lic.CodigoExterno);
-        resultados.push(construirResultado(full, estado, termino));
-      });
-      await sleep(DELAY_LOTE);
+      await sleep(150); // pausa breve entre lotes para no saturar la API
     }
   }
 
-  return json({ ok: true, total: resultados.length, resultados });
-}
-
-/* ================================================================
-   CONSTRUCCIÓN DEL RESULTADO
-   ================================================================ */
-function construirResultado(lic, estado, termino) {
-  return {
-    codigo:      lic.CodigoExterno ?? "",
-    nombre:      lic.Nombre        ?? "",
-    descripcion: lic.Descripcion   ?? "",
-    estado,
-    organismo:   lic.Comprador?.NombreOrganismo ?? "",
-    region:      lic.Comprador?.RegionUnidad    ?? "",
-    monto:       lic.MontoEstimado  ?? null,
-    moneda:      lic.Moneda         ?? "CLP",
-    cierre:      lic.Fechas?.FechaCierre ?? lic.FechaCierre ?? null,
-    tipo:        lic.Tipo           ?? "",
-    termino,
-  };
+  return json({
+    ok: true,
+    total: resultados.length,
+    resultados,
+  });
 }
 
 /* ================================================================
@@ -149,25 +129,25 @@ function construirResultado(lic, estado, termino) {
    ================================================================ */
 async function apiGet(params) {
   const url = `${API_URL}?${new URLSearchParams(params)}`;
-  for (let i = 1; i <= 3; i++) {
+  for (let intento = 1; intento <= 3; intento++) {
     try {
       const r = await fetch(url, {
-        headers: { "Accept": "application/json", "User-Agent": "ConsultaMP/3.0" }
+        headers: { "Accept": "application/json", "User-Agent": "ConsultaMP/4.0" },
       });
       if (r.ok) return r.json();
-      if (r.status === 500 && i < 3) { await sleep(i * 1000); continue; }
+      if (r.status === 500 && intento < 3) { await sleep(intento * 800); continue; }
       return null;
     } catch {
-      if (i < 3) await sleep(i * 1000); else return null;
+      if (intento < 3) await sleep(intento * 800); else return null;
     }
   }
   return null;
 }
 
-function chunk(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
+function enLotes(arr, tam) {
+  const lotes = [];
+  for (let i = 0; i < arr.length; i += tam) lotes.push(arr.slice(i, i + tam));
+  return lotes;
 }
 
 function json(data, status = 200) {

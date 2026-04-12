@@ -361,6 +361,15 @@ footer {
 }
 footer a { color: var(--muted); }
 
+/* ── Resaltado de término ── */
+mark {
+  background: #fef08a;
+  color: #713f12;
+  border-radius: 2px;
+  padding: 0 1px;
+  font-style: normal;
+}
+
 /* ── kbd ── */
 kbd {
   display: inline-block;
@@ -370,6 +379,26 @@ kbd {
   padding: .05rem .35rem;
   font-size: .75rem;
   font-family: monospace;
+}
+
+/* ── Card info ── */
+.card-info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: .875rem;
+  line-height: 1.6;
+  padding: 1rem 1.25rem;
+}
+
+/* ── Descripción en tabla ── */
+.desc-text {
+  display: block;
+  font-size: .78rem;
+  color: #64748b;
+  margin-top: .25rem;
+  line-height: 1.4;
+  max-width: 420px;
 }
 
 /* ── Responsive ── */

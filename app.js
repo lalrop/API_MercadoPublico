@@ -135,10 +135,14 @@ function renderTabla() {
     const cierre  = formatFecha(r.cierre);
     const estCls  = `est est-${r.estado}`;
 
+    // Mostrar fragmento de descripción con el término resaltado
+    const descCorta = resaltarTermino(r.descripcion, r.termino, 160);
+
     return `<tr>
       <td><a class="cod-link" href="${url}" target="_blank" rel="noopener">${esc(r.codigo)}</a></td>
       <td>
         <span class="nombre">${esc(r.nombre)}</span>
+        ${descCorta ? `<span class="desc-text">${descCorta}</span>` : ""}
         <span class="term-tag">${esc(r.termino)}</span>
       </td>
       <td><span class="${estCls}">${r.estado}</span></td>
@@ -248,4 +252,28 @@ function esc(s) {
 
 function hoy() {
   return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Devuelve un fragmento de texto centrado en el término encontrado,
+ * con el término resaltado en negrita.
+ */
+function resaltarTermino(texto, termino, maxLen) {
+  if (!texto || !termino) return "";
+  const idx = texto.toLowerCase().indexOf(termino.toLowerCase());
+  if (idx === -1) return esc(texto.slice(0, maxLen)) + (texto.length > maxLen ? "…" : "");
+
+  // Centrar el fragmento alrededor del término
+  const inicio = Math.max(0, idx - Math.floor(maxLen / 2));
+  const fin    = Math.min(texto.length, inicio + maxLen);
+  const frag   = texto.slice(inicio, fin);
+  const prefijo = inicio > 0 ? "…" : "";
+  const sufijo  = fin < texto.length ? "…" : "";
+
+  // Resaltar el término dentro del fragmento
+  const fragResaltado = frag.replace(
+    new RegExp(termino.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+    m => `<mark>${esc(m)}</mark>`
+  );
+  return prefijo + fragResaltado + sufijo;
 }

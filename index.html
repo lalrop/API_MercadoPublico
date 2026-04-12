@@ -39,7 +39,7 @@
         <div class="field">
           <label for="terminoInput">Términos de búsqueda</label>
           <p class="hint">Escribe un término y presiona <kbd>Enter</kbd> para agregarlo.</p>
-          <input type="text" id="terminoInput" placeholder="Ej: software, consultoría, moodle…" autocomplete="off">
+          <input type="text" id="terminoInput" placeholder="Ej: moodle, software, consultoría…" autocomplete="off">
           <div id="tags"></div>
         </div>
 
@@ -47,7 +47,7 @@
         <div class="field field-inline">
           <label>
             <input type="checkbox" id="filtrarDias">
-            Publicadas en los últimos
+            Solo licitaciones que cierran en los próximos
           </label>
           <input type="number" id="diasInput" value="30" min="1" max="365" disabled>
           <span>días</span>
@@ -58,6 +58,16 @@
         <button type="submit" id="btnBuscar">Buscar licitaciones</button>
 
       </form>
+    </section>
+
+    <!-- AVISO API -->
+    <section class="card card-info">
+      <strong>¿Cómo funciona la búsqueda?</strong>
+      La API de MercadoPúblico no permite búsqueda por texto.
+      La aplicación obtiene el listado completo del estado seleccionado,
+      luego consulta el detalle de cada licitación vigente y filtra
+      las que contienen el término en el nombre o descripción.
+      La búsqueda puede tomar entre <strong>30 segundos y 2 minutos</strong> dependiendo del estado.
     </section>
 
     <!-- RESULTADOS -->
@@ -74,7 +84,7 @@
           <thead>
             <tr>
               <th>Código</th>
-              <th>Nombre</th>
+              <th>Nombre y descripción</th>
               <th>Estado</th>
               <th>Organismo</th>
               <th>Monto</th>
@@ -93,8 +103,8 @@
   <!-- LOADING -->
   <div id="overlay" hidden>
     <div class="spinner"></div>
-    <p id="overlayMsg">Consultando licitaciones…</p>
-    <p class="hint-white">La búsqueda revisa miles de licitaciones, puede tomar 1-2 minutos</p>
+    <p id="overlayMsg">Obteniendo listado…</p>
+    <p class="hint-white">Consultando detalles de licitaciones vigentes</p>
   </div>
 
   <footer>
